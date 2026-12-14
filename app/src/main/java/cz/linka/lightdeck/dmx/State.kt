@@ -159,6 +159,7 @@ object Controller {
 
     // Presets
     val presets = mutableStateListOf<String?>().apply { repeat(PRESET_COUNT) { add(null) } }
+    val presetNames = mutableStateListOf<String?>().apply { repeat(PRESET_COUNT) { add(null) } }
     var lastPreset by mutableIntStateOf(-1)
 
     // Channel test (raw override of one fixture)
@@ -176,7 +177,23 @@ object Controller {
         fireDuration = p.getFloat("fireDuration", 0f)
         fogLevel = p.getFloat("fogLevel", 0.7f)
         RIG.forEach { it.address = p.getInt("addr_${it.id}", it.defaultAddress) }
-        for (i in 0 until PRESET_COUNT) presets[i] = p.getString("preset_$i", null)
+        for (i in 0 until PRESET_COUNT) {
+            presets[i] = p.getString("preset_$i", null)
+            presetNames[i] = p.getString("presetName_$i", null)
+        }
+        if (!p.getBoolean("factory_v1", false)) {
+            val e = p.edit()
+            FactoryPresets.list.forEachIndexed { i, (name, scene) ->
+                if (i < PRESET_COUNT && presets[i] == null) {
+                    val o = JSONObject()
+                    scene.forEach { (g, s) -> o.put(g.name, s.toJson()) }
+                    presets[i] = o.toString()
+                    presetNames[i] = name
+                    e.putString("preset_$i", presets[i]).putString("presetName_$i", name)
+                }
+            }
+            e.putBoolean("factory_v1", true).apply()
+        }
         Group.entries.forEach { g ->
             p.getString("live_${g.name}", null)?.let { json ->
                 runCatching { groupStates.getValue(g).value = GroupState.fromJson(JSONObject(json)) }
@@ -211,9 +228,11 @@ object Controller {
         val o = JSONObject()
         Group.entries.forEach { o.put(it.name, state(it).toJson()) }
         val json = o.toString()
+        val name = "Vlastní ${index + 1}"
         presets[index] = json
+        presetNames[index] = name
         lastPreset = index
-        prefs?.edit()?.putString("preset_$index", json)?.apply()
+        prefs?.edit()?.putString("preset_$index", json)?.putString("presetName_$index", name)?.apply()
     }
 
     fun recallPreset(index: Int) {
@@ -230,8 +249,9 @@ object Controller {
 
     fun deletePreset(index: Int) {
         presets[index] = null
+        presetNames[index] = null
         if (lastPreset == index) lastPreset = -1
-        prefs?.edit()?.remove("preset_$index")?.apply()
+        prefs?.edit()?.remove("preset_$index")?.remove("presetName_$index")?.apply()
     }
 
     fun startTest(index: Int) {
