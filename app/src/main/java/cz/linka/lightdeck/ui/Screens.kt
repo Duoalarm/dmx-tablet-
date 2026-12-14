@@ -1,6 +1,8 @@
 package cz.linka.lightdeck.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -248,37 +252,17 @@ private fun SwatchRow(selected: Int, onSelect: (Int) -> Unit) {
 
 // ---------------------------------------------------------------- Presets
 
-private enum class PresetMode(val label: String) { RECALL("Vyvolat"), STORE("Uložit"), DELETE("Smazat") }
-
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PresetScreen() {
-    var mode by remember { mutableStateOf(PresetMode.RECALL) }
     val c = Controller
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var info by remember { mutableStateOf("Ťukni na preset a scéna se zapne. Podrž prst na políčku a můžeš do něj uložit, co právě svítí.") }
     Column(Modifier.fillMaxSize().padding(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PresetMode.entries.forEach { m ->
-                ToggleButton(
-                    m.label,
-                    mode == m,
-                    { mode = m },
-                    Modifier.width(130.dp),
-                    selectedColor = if (m == PresetMode.DELETE) DangerRed else Amber,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                when (mode) {
-                    PresetMode.RECALL -> "Ťukni na preset a vyvolá se."
-                    PresetMode.STORE -> "Ťukni na pozici a uloží se do ní aktuální stav všech skupin."
-                    PresetMode.DELETE -> "Ťukni na preset, který chceš smazat."
-                },
-                color = TextDim,
-                fontSize = 13.sp,
-            )
-        }
+        Text(info, color = TextDim, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         LazyVerticalGrid(
-            columns = GridCells.Fixed(10),
+            columns = GridCells.Fixed(8),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize(),
@@ -288,7 +272,7 @@ private fun PresetScreen() {
                 val active = c.lastPreset == i
                 Box(
                     Modifier
-                        .height(72.dp)
+                        .height(84.dp)
                         .background(
                             when {
                                 active -> Amber
@@ -297,30 +281,73 @@ private fun PresetScreen() {
                             },
                             RoundedCornerShape(10.dp),
                         )
-                        .clickable {
-                            when (mode) {
-                                PresetMode.RECALL -> c.recallPreset(i)
-                                PresetMode.STORE -> {
-                                    c.storePreset(i)
-                                    mode = PresetMode.RECALL
+                        .combinedClickable(
+                            onClick = {
+                                if (stored) {
+                                    c.recallPreset(i)
+                                    info = "Zapnuto: ${c.presetNames[i] ?: "Preset ${i + 1}"}"
+                                } else {
+                                    info = "Preset ${i + 1} je prázdný. Podrž na něm prst a ulož do něj aktuální scénu."
                                 }
-                                PresetMode.DELETE -> {
-                                    c.deletePreset(i)
-                                    mode = PresetMode.RECALL
-                                }
-                            }
-                        },
+                            },
+                            onLongClick = { editing = i },
+                        )
+                        .padding(4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "${i + 1}",
-                        color = if (active) Color.Black else if (stored) Color.White else TextDim,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "${i + 1}",
+                            color = if (active) Color.Black else if (stored) Color.White else TextDim,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                        )
+                        c.presetNames[i]?.let { name ->
+                            Text(
+                                name,
+                                color = if (active) Color.Black else Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    editing?.let { i ->
+        val stored = c.presets[i] != null
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Preset ${i + 1}" + (c.presetNames[i]?.let { " – $it" } ?: "")) },
+            text = {
+                Text(
+                    if (stored) "Chceš do tohoto presetu uložit to, co teď svítí? Původní obsah se přepíše."
+                    else "Uložit sem to, co teď svítí?",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.storePreset(i)
+                    info = "Uloženo do presetu ${i + 1}."
+                    editing = null
+                }) { Text("Uložit sem") }
+            },
+            dismissButton = {
+                Row {
+                    if (stored) {
+                        TextButton(onClick = {
+                            c.deletePreset(i)
+                            info = "Preset ${i + 1} smazán."
+                            editing = null
+                        }) { Text("Smazat", color = DangerRed) }
+                    }
+                    TextButton(onClick = { editing = null }) { Text("Zrušit") }
+                }
+            },
+        )
     }
 }
 
